@@ -38,22 +38,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import com.example.karaoke_note.data.Artist
 import com.example.karaoke_note.data.ArtistDao
-import com.example.karaoke_note.data.DATABASE_VERSION
-import com.example.karaoke_note.data.Song
 import com.example.karaoke_note.data.SongDao
-import com.example.karaoke_note.data.SongScore
 import com.example.karaoke_note.data.SongScoreDao
-import com.google.gson.Gson
-import com.google.gson.GsonBuilder
-import com.google.gson.JsonDeserializer
-import com.google.gson.JsonSerializer
+import com.example.karaoke_note.data.exportBackupJson
+import com.example.karaoke_note.data.importBackupJson
 import java.io.BufferedWriter
 import java.io.OutputStreamWriter
 import java.text.SimpleDateFormat
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 
@@ -170,28 +162,7 @@ fun ExportMenu(
             val selectedFolderUri = result.data?.data
             // ログに選択されたファイルのパスを表示
             Log.d("FolderPicker", "Selected folder: $selectedFolderUri")
-            val songScores = songScoreDao.getAll()
-            val songs = songDao.getAllSongs()
-            val artists = artistDao.getAllArtists()
-
-            // LocalDate型のカスタムシリアライザ
-            val localDateSerializer = JsonSerializer<LocalDate> { src, _, _ ->
-                Gson().toJsonTree(src.format(DateTimeFormatter.ISO_LOCAL_DATE))
-            }
-
-            // Gsonインスタンスの作成
-            val gson = GsonBuilder()
-                .registerTypeAdapter(LocalDate::class.java, localDateSerializer)
-                .create()
-
-            // エクスポートするデータ構造
-            val exportData = mapOf(
-                "version" to DATABASE_VERSION,
-                "songScores" to songScores,
-                "songs" to songs,
-                "artists" to artists
-            )
-            val json = gson.toJson(exportData)
+            val json = exportBackupJson(songDao, songScoreDao, artistDao)
 
             try {
                 val documentUri = DocumentsContract.buildDocumentUriUsingTree(
@@ -244,14 +215,6 @@ fun ImportMenu(
     context: Context,
     onClick: () -> Unit = {}
 ) {
-    val localDateDeserializer = JsonDeserializer { json, _, _ ->
-        LocalDate.parse(json.asJsonPrimitive.asString, DateTimeFormatter.ISO_LOCAL_DATE)
-    }
-
-    val gson = GsonBuilder()
-        .registerTypeAdapter(LocalDate::class.java, localDateDeserializer)
-        .create()
-
     var showDialog by remember { mutableStateOf(false) }
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -265,34 +228,7 @@ fun ImportMenu(
                     val json = inputStream?.bufferedReader().use { it?.readText() }
                     Log.d("FilePicker", "JSON file loaded successfully")
                     Log.d("FilePicker", json!!)
-                    data class JsonVersion(
-                        val version: Int
-                    )
-                    val versionInfo = gson.fromJson(json, JsonVersion::class.java)
-                    when (versionInfo.version) {
-                        4 -> {
-                            data class JsonDataV3(
-                                val version: Int,
-                                val songScores: List<SongScore>,
-                                val songs: List<Song>,
-                                val artists: List<Artist>
-                            )
-                            val jsonDataV3 = gson.fromJson(json, JsonDataV3::class.java)
-
-                            // IDが混在するとおかしくなるのでデータベースをクリア
-                            songDao.clearAllSongs()
-                            songScoreDao.clearAllSongScores()
-                            artistDao.clearAllArtists()
-
-                            // データベースにインポート
-                            songDao.insertAll(jsonDataV3.songs)
-                            songScoreDao.insertAll(jsonDataV3.songScores)
-                            artistDao.insertAll(jsonDataV3.artists)
-                        }
-                        else -> {
-                            throw IllegalArgumentException("Unsupported version: ${versionInfo.version}")
-                        }
-                    }
+                    importBackupJson(json, songDao, songScoreDao, artistDao)
                 }
             } catch (e: Exception) {
                 Log.e("FilePicker", "Error loading JSON file", e)
