@@ -44,6 +44,9 @@ interface ArtistDao {
     @Query("SELECT * FROM Artist")
     fun getAllArtists(): Flow<List<Artist>>
 
+    @Query("SELECT * FROM Artist")
+    fun getAllArtistsList(): List<Artist>
+
     @Query("SELECT Artist.* FROM Artist JOIN Song ON Artist.id = Song.artistId JOIN SongScore ON Song.id = SongScore.songId GROUP BY Artist.id HAVING COUNT(SongScore.id) > 0")
     fun getArtistsWithSongs(): Flow<List<Artist>>
 }
